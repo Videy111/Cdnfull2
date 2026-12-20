@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -571,8 +572,6 @@ footer {
 
 <main>
 
-  <!-- PLAYER VIDEO UTAMA -->
-
   <section class="player-shell"
     id="mainPlayer"
     aria-label="Pemutar video utama">
@@ -622,7 +621,7 @@ footer {
         </a>
 
         <div class="small-note">
-          Tautan dibuka hanya setelah kamu menekan tombol.
+          Tautan dibuka setelah kamu menekan tombol.
         </div>
 
       </div>
@@ -746,13 +745,11 @@ footer {
 "use strict";
 
 /* =========================================
-   PENGATURAN GATE IKLAN
+   PENGATURAN IKLAN
 ========================================= */
 
-// Gate pertama detik 15.
-// Gate kedua detik 40.
-
-const GATE_TIMES = [15, 40];
+const FIRST_GATE = 15;
+const SECOND_GATE = 40;
 
 const AD_URL =
 "https://www.profitableratecpmnetwork.com/dzth71h9?key=0d1e630d97de4d34d79e6dd18d6a2fe8";
@@ -778,20 +775,17 @@ const continueAd = document.getElementById("continueAd");
 
 
 /* =========================================
-   STATE SESI
+   STATE
 ========================================= */
 
-// Menggunakan state dalam memori.
-// Tidak menyimpan gate secara permanen di localStorage.
-
-let gateCount = 0;
-let gateShown = false;
-
-let controlsTimer = null;
-let centerTimer = null;
+let firstGateDone = false;
+let secondGateDone = false;
 
 let waitingForReturn = false;
 let resumePosition = 0;
+
+let controlsTimer = null;
+let centerTimer = null;
 
 let adOpenedAt = 0;
 let lastHiddenAt = 0;
@@ -1086,34 +1080,112 @@ video.addEventListener("loadedmetadata", () => {
 
 
 /* =========================================
-   MENAMPILKAN GATE IKLAN
+   GATE PERTAMA: DETIK 15
+   COBA BUKA DIRECT LINK OTOMATIS
 ========================================= */
 
-function showAdGate() {
+function firstAdGate() {
 
-  if (gateShown || gateCount >= GATE_TIMES.length) {
+  if (firstGateDone || waitingForReturn) {
     return;
   }
 
-  // Simpan posisi video tepat di titik gate.
+  firstGateDone = true;
 
-  resumePosition = GATE_TIMES[gateCount];
+  // Simpan posisi video pada detik ke-15.
 
-  // Tambah jumlah gate yang sudah ditampilkan.
-
-  gateCount++;
-
-  gateShown = true;
+  resumePosition = FIRST_GATE;
 
   // Hentikan video.
 
   video.pause();
 
-  // Tampilkan overlay iklan.
+  waitingForReturn = true;
+
+  adOpenedAt = Date.now();
+  lastHiddenAt = 0;
+
+  // Coba buka iklan otomatis di tab baru.
+
+  // Browser dapat memblokir popup ini karena
+  // pemanggilan bukan berasal dari klik pengguna.
+
+  let adWindow = null;
+
+  try {
+
+    adWindow = window.open(
+      AD_URL,
+      "_blank"
+    );
+
+  } catch (error) {
+
+    adWindow = null;
+
+  }
+
+  // Jika popup diblokir, tampilkan tombol alternatif.
+
+  if (!adWindow) {
+
+    waitingForReturn = false;
+
+    overlay.querySelector("h2").textContent =
+      "Lanjutkan Video";
+
+    overlay.querySelector("p").textContent =
+      "Klik tombol di bawah untuk membuka iklan dan kembali melanjutkan video.";
+
+    continueAd.textContent =
+      "Buka Iklan & Lanjutkan";
+
+    overlay.classList.add("show");
+
+  }
+
+  shell.classList.remove("controls-hidden");
+
+  clearTimeout(controlsTimer);
+
+  updateCenter();
+
+}
+
+
+/* =========================================
+   GATE KEDUA: DETIK 40
+   TAMPILKAN OVERLAY
+========================================= */
+
+function secondAdGate() {
+
+  if (secondGateDone || waitingForReturn) {
+    return;
+  }
+
+  secondGateDone = true;
+
+  // Simpan posisi video.
+
+  resumePosition = SECOND_GATE;
+
+  // Hentikan video.
+
+  video.pause();
+
+  // Tampilkan overlay.
+
+  overlay.querySelector("h2").textContent =
+    "Lanjutkan Video";
+
+  overlay.querySelector("p").textContent =
+    "Tonton iklan terlebih dahulu untuk melanjutkan video.";
+
+  continueAd.textContent =
+    "Tonton Iklan & Lanjutkan";
 
   overlay.classList.add("show");
-
-  // Pastikan kontrol tidak menghilang.
 
   shell.classList.remove("controls-hidden");
 
@@ -1144,23 +1216,28 @@ video.addEventListener("timeupdate", () => {
 
   }
 
-  // Jangan jalankan gate ketika sedang menunggu kembali dari iklan.
-
-  if (waitingForReturn || gateShown) {
+  if (waitingForReturn || overlay.classList.contains("show")) {
     return;
   }
 
-  // Periksa gate berikutnya.
+  // Gate pertama pada detik 15.
 
-  if (gateCount < GATE_TIMES.length) {
+  if (!firstGateDone && video.currentTime >= FIRST_GATE) {
 
-    const target = GATE_TIMES[gateCount];
+    firstAdGate();
+    return;
 
-    if (video.currentTime >= target) {
+  }
 
-      showAdGate();
+  // Gate kedua pada detik 40.
 
-    }
+  if (
+    firstGateDone &&
+    !secondGateDone &&
+    video.currentTime >= SECOND_GATE
+  ) {
+
+    secondAdGate();
 
   }
 
@@ -1173,23 +1250,23 @@ video.addEventListener("timeupdate", () => {
 
 continueAd.addEventListener("click", () => {
 
-  // Simpan posisi untuk melanjutkan video.
+  // Simpan status menunggu kembali dari iklan.
 
   waitingForReturn = true;
 
   adOpenedAt = Date.now();
-
   lastHiddenAt = 0;
 
-  // Buka iklan di tab baru melalui tautan HTML.
-
-  // Video tetap pause sampai pengunjung kembali.
+  // Tutup overlay sebelum membuka tab iklan.
 
   overlay.classList.remove("show");
 
   gateShown = false;
 
   updateCenter();
+
+  // Link tetap dibuka oleh perilaku default
+  // tautan target="_blank" setelah klik pengguna.
 
 });
 
@@ -1204,24 +1281,17 @@ function attemptResume() {
     return;
   }
 
-  // Jangan lanjutkan jika tab iklan baru saja dibuka.
+  // Beri waktu agar tab iklan sempat terbuka.
 
   if (Date.now() - adOpenedAt < 800) {
     return;
   }
 
-  // Pastikan pengunjung memang sudah kembali ke halaman.
+  // Pastikan halaman video aktif kembali.
 
   if (document.hidden) {
     return;
   }
-
-  // Kembalikan posisi video sedikit melewati gate.
-
-  const targetPosition = Math.min(
-    resumePosition + 0.25,
-    Math.max(0, video.duration - 0.1)
-  );
 
   if (
     video.readyState < 1 ||
@@ -1231,15 +1301,21 @@ function attemptResume() {
     return;
   }
 
+  // Lanjutkan sedikit melewati titik gate.
+
+  const targetPosition = Math.min(
+    resumePosition + 0.25,
+    Math.max(0, video.duration - 0.1)
+  );
+
   waitingForReturn = false;
 
   video.currentTime = targetPosition;
 
   updateCenter();
-
   showControls();
 
-  // Coba lanjutkan otomatis.
+  // Coba lanjutkan video secara otomatis.
 
   const promise = video.play();
 
@@ -1248,7 +1324,7 @@ function attemptResume() {
     promise.catch(() => {
 
       // Jika autoplay ditolak browser,
-      // pengunjung masih bisa menekan tombol Play.
+      // pengguna dapat menekan tombol Play.
 
       updateCenter();
       showControls();
@@ -1338,10 +1414,8 @@ document.getElementById("shareButton").addEventListener(
    INITIAL PLAYER
 ========================================= */
 
-// Setiap halaman baru memulai gate dari detik 15.
-
-gateCount = 0;
-gateShown = false;
+firstGateDone = false;
+secondGateDone = false;
 
 waitingForReturn = false;
 
